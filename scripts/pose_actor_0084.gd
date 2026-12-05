@@ -401,7 +401,11 @@ func render_muzzle()->Vector2:return pose_root.to_global(visual_socket) if activ
 func render_weapon_direction()->Vector2:return shot_direction
 
 func prepare_whole_sheet()->void:
- whole_set.prepare("res://assets/character_0095/registered_archer_views.json")
+ # 0.0.9.5 registered views; projects that only carry the 0.0.9.4 art fall back
+ # to the earlier sheet instead of failing to load the archer.
+ var views:String="res://assets/character_0095/registered_archer_views.json"
+ if not FileAccess.file_exists(views):views="res://assets/character_0094/whole_archer_views.json"
+ whole_set.prepare(views)
  whole_sheet=whole_set.get_view(aim_row);whole_frames=whole_set.get_frames(aim_row)
 
 func whole_socket(frame:int)->Vector2:

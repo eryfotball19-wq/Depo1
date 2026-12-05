@@ -1,6 +1,6 @@
 extends "res://scripts/interface_0053.gd"
 
-const HomeMenu = preload("res://scripts/main_menu_007.gd")
+const HomeMenu = preload("res://scripts/main_menu_themed.gd")
 const HeroRoster = preload("res://scripts/hero_roster.gd")
 const FEATURE_PANELS := {
 	"events": ["Etkinlikler", "Etkinlik takvimi tasarım aşamasında."],
@@ -178,8 +178,10 @@ func _update_home_profile() -> void:
 func _on_home_action(action: String) -> void:
 	if action in ["play","chapters","boss","inventory","crystal"]:
 		if action=="play":
+			# A run in progress resumes; otherwise the chapter select screen is the
+			# path into battle (it can start the next chapter in one tap).
 			if controller.run_active and not controller.run_ended and not controller.combat.director.completed:set_open(false)
-			else:controller.start_chapter(int(controller.expansion.data.selected))
+			else:content_panel.open("towers")
 		else:content_panel.open("gear" if action=="inventory" else ("gems" if action=="crystal" else "towers"))
 		return
 	match action:

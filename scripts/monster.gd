@@ -142,6 +142,9 @@ var stuck_clock:float=0.
 var detour_time:float=0.
 var detour_sign:float=1.
 var orbit_sign:float=1.
+## 1 = opaque. Drops while this enemy stands in front of the hero and its art
+## would hide them, so the player stays readable inside a crowd.
+var occlusion:float=1.
 func setup(id:String,art:Dictionary)->void:
  kind=id;stats=PRESETS[id].duplicate(true);radius=stats["radius"];impact_radius=radius+3;armor=stats["armor"]
  collision_layer=4;collision_mask=3
@@ -176,7 +179,7 @@ func setup(id:String,art:Dictionary)->void:
 func spawn(at:Vector2,difficulty:float=1.)->void:
  visual_root.position=Vector2.ZERO;reaction_root.rotation=0.;reaction_root.position=Vector2.ZERO;last_visual_offset=Vector2(INF,INF);set_meta("hit_direction",Vector2.ZERO)
  is_boss=false;boss_phase=1;boss_role="";boss_name="";attack_plan.clear();fired_zones.clear();active_age=0.;attack_index=0;attack_hit=false;attack_permission=true;hop_height=0.;stats=PRESETS[kind].duplicate(true);radius=stats["radius"];impact_radius=radius+3;armor=stats["armor"];scale_factor=float(stats["height"])/source_height
- contact_cooldown=0.0;contact_hits=0;stuck_clock=0.;detour_time=0.;detour_sign=1. if get_instance_id()%2==0 else -1.;orbit_sign=-detour_sign;crowd_clock=float(get_index()%6)*.008;visual_clock=0;status_dirty=true;crowd_force=Vector2.ZERO;crowd_brake=1.0;locomotion_velocity=Vector2.ZERO;nav_direction=Vector2.ZERO;nav_clock=float(get_index()%6)*.018
+ contact_cooldown=0.0;contact_hits=0;stuck_clock=0.;occlusion=1.;detour_time=0.;detour_sign=1. if get_instance_id()%2==0 else -1.;orbit_sign=-detour_sign;crowd_clock=float(get_index()%6)*.008;visual_clock=0;status_dirty=true;crowd_force=Vector2.ZERO;crowd_brake=1.0;locomotion_velocity=Vector2.ZERO;nav_direction=Vector2.ZERO;nav_clock=float(get_index()%6)*.018
  position=at;max_health=float(stats["health"])*difficulty;health=max_health;alive=true;enabled=true;state="emerge";age=0;attack_age=0;attack_cooldown=.4;slow_timer=0;slow_amount=0;flash_age=1.;stagger=0;push_velocity=Vector2.ZERO;velocity=Vector2.ZERO;gait=0;facing=0;frame=-1;spawn_serial+=1;selected=false
  (shape.shape as CircleShape2D).radius=radius
  elite_strength=0.;art_opacity=0.;last_status_health=-1.;status_visible_cached=false;status_slow_cached=false;status.hide()
@@ -288,6 +291,9 @@ func manual_update(delta:float,hero:CharacterBody2D,direction:Vector2,separation
    age=0;set_art_opacity(1.);status_dirty=true
   return
  var to_hero:Vector2=hero.global_position-global_position
+ var covers_hero:bool=-to_hero.y>-6. and -to_hero.y<float(stats["height"])*.95 and absf(to_hero.x)<radius+24.
+ var next_occlusion:float=move_toward(occlusion,.38 if covers_hero else 1.,delta*5.)
+ if next_occlusion!=occlusion:occlusion=next_occlusion;visual_clock=0.
  if state=="patrol" and to_hero.length_squared()<=NOTICE_RADIUS*NOTICE_RADIUS:begin_notice()
  if state=="windup":
   # Committed warning duration/geometry survive hit stun and phase changes.
@@ -312,9 +318,15 @@ func manual_update(delta:float,hero:CharacterBody2D,direction:Vector2,separation
   if patrol and approach!=Vector2.ZERO:
    # Wander loosely along the path to the hero instead of beelining.
    approach=approach.rotated(sin(age*1.3+float(get_instance_id()%17))*.55)*PATROL_SPEED
-  elif not patrol and not attack_permission and not is_boss and approach!=Vector2.ZERO and to_hero.length_squared()<pow(attack_range(),2):
-   # Waiting for an attack slot: circle the hero instead of piling onto them.
-   approach=(approach*.45+to_hero.normalized().orthogonal()*orbit_sign*.55).normalized()*.8
+  elif not patrol and not is_boss and (not attack_permission or attack_cooldown>0.):
+   # Cannot strike right now (slot taken or still on cooldown): hold a ring
+   # around the hero and drift sideways instead of walking into them. The
+   # horde surrounds the player like a survivor game but never buries them.
+   var ring:float=hold_ring();var d:float=to_hero.length()
+   if d<ring*1.2 and d>.01:
+    var inward:Vector2=to_hero/d
+    var hold:Vector2=inward.orthogonal()*orbit_sign*.35-inward*clampf((ring-d)/(ring*.35),0.,1.)*.8
+    approach=approach.lerp(hold.limit_length(.75),smoothstep(ring*1.2,ring*.95,d))
   if detour_time>0. and approach!=Vector2.ZERO:
    approach=(approach+approach.orthogonal()*detour_sign*1.1).normalized()*approach.length()
   var walk:Vector2=(approach*crowd_brake+separation*1.15).limit_length(1.)*float(stats["speed"])*slow_factor()
@@ -331,6 +343,8 @@ func manual_update(delta:float,hero:CharacterBody2D,direction:Vector2,separation
  visual_clock-=delta
  if render_visible and (visual_clock<=0.0 or flash_age<.10 or hop_height>0. and state in ["active","notice"]):
   visual_clock=1.0/visual_hz;update_art(delta)
+## Distance at which an enemy that cannot attack yet waits around the hero.
+func hold_ring()->float:return clampf(maxf(attack_range()*.8,float(stats["height"])*.6+radius),radius+60.,190.)
 func begin_notice()->void:
  state="notice";age=0.;locomotion_velocity*=.3;status_dirty=true
 ## Detects pushing into a wall or a clump with almost no progress and briefly
@@ -367,7 +381,7 @@ func update_art(_delta:float)->void:
   var progress:float=clampf(attack_age/float(attack_plan["windup"]),0,1)
   ink=ink.lerp(Color(1.28,.68,.44),progress*.35)
  ink=ink.lerp(last_hit_color.lerp(Color(1.5,1.5,1.5),.72),flash)
- ink.a=art_opacity
+ ink.a=art_opacity*occlusion
  if sprite.self_modulate!=ink:sprite.self_modulate=ink
  var health_visible:bool=alive and not is_boss and health<max_health and flash_age<1.25
  var slow_visible:bool=slow_timer>0 and alive

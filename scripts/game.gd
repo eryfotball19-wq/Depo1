@@ -131,7 +131,9 @@ func _ready() -> void:
  pickups.setup(hero, interface)
  pickups.experience_collected.connect(_on_experience_collected)
  combat.director.chapter_completed.connect(_on_chapter_completed)
- combat.impact_happened.connect(func(strength: float): shake_amount = minf(2.0,shake_amount+strength*0.4))
+ combat.impact_happened.connect(add_shake)
+ hero.combat_feedback.connect(func(kind: String, value: float):
+  if kind == "hurt": add_shake(1.6 + minf(value, 30.0) * 0.12))
  get_viewport().size_changed.connect(update_camera_size)
  update_camera_size()
  camera.reset_smoothing()
@@ -161,7 +163,9 @@ func _physics_process(delta: float) -> void:
   interface.update_health(hero.current_health,hero.max_health)
   interface.update_progress(run_build)
  shake_clock += delta
- shake_amount = move_toward(shake_amount,0.0,delta*22.0)
+ # Exponential falloff: a sharp initial jolt that settles smoothly instead of
+ # stopping dead at a linear zero.
+ shake_amount = 0.0 if shake_amount < 0.05 else shake_amount * exp(-14.0 * delta)
  camera.offset = Vector2(sin(shake_clock*23),cos(shake_clock*29))*shake_amount if quality.screen_shake else Vector2.ZERO
  var half_view: Vector2 = get_viewport_rect().size / camera.zoom * 0.5
  var room: Vector2 = WorldScript.WORLD_SIZE - half_view - Vector2.ONE * 38
@@ -169,6 +173,11 @@ func _physics_process(delta: float) -> void:
   camera.offset = Vector2.ZERO
  if hero.travelled_distance > 65 and interface.hint.visible:
   interface.hint.hide()
+
+## Camera shake budget in pixels. Kills and crits add a little, being hit adds more.
+const SHAKE_LIMIT: float = 3.2
+func add_shake(strength: float) -> void:
+ shake_amount = minf(SHAKE_LIMIT, shake_amount + strength * 0.45)
 
 func select_character(index: int) -> void:
  index = posmod(index,catalog.size())
@@ -401,7 +410,22 @@ func start_chapter(number:int)->bool:
  world.configure(int(tower.number),tower)
  combat.director.flow.build(world);combat.director.heavy_flow.build(world,38.);combat.director.boss_flow.build(world,48.)
  combat.director.configure_stage(stage,tower);active_chapter=number
- reset_run();update_camera_size();interface.set_open(false);return true
+ reset_run();update_camera_size();interface.set_open(false)
+ play_chapter_intro(number,str(tower.get("name","")))
+ return true
+
+## Short title card over a dark fade so a new chapter (and its new map) does
+## not appear with a hard cut. Input passes through; the run is already live.
+func play_chapter_intro(number:int,tower_name:String)->void:
+ var previous:Node=interface.root.get_node_or_null("ChapterIntro")
+ if previous!=null:previous.name="ChapterIntroOld";previous.queue_free()
+ var fade:=ColorRect.new();fade.name="ChapterIntro";fade.color=Color(.01,.02,.015,.92);fade.mouse_filter=Control.MOUSE_FILTER_IGNORE;fade.z_index=40
+ interface.root.add_child(fade);fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ var title:Label=interface.make_label("BÖLÜM %03d"%number+("\n"+tower_name if tower_name!="" else ""),34,Color("f4d68b"),true)
+ title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;title.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+ fade.add_child(title);title.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ var tween:=fade.create_tween()
+ tween.tween_interval(.35);tween.tween_property(fade,"modulate:a",0.,.45).set_trans(Tween.TRANS_SINE);tween.tween_callback(fade.queue_free)
 func next_chapter()->bool:
  return start_chapter(active_chapter+1) if active_chapter>0 and active_chapter<200 else false
 func refresh_equipment()->void:

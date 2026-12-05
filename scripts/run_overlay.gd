@@ -31,12 +31,12 @@ func open_pause(cause:String)->void:
  if mode=="defeat" or game.run_ended:return
  mode="pause";reason=cause;heading.text="OYUN DURAKLATILDI";primary.text="DEVAM ET"
  detail.text=("Uygulama odağını kaybetti.\n" if cause=="focus_lost" else ("Uygulama arka plana geçti.\n" if cause=="background" else ""))+"Koşun korunuyor. Hazır olduğunda kaldığın yerden devam et."
- touch_id=-1;touch_target=null;show();host.refresh_visibility();primary.grab_focus()
+ touch_id=-1;touch_target=null;show();host.fade_in(self,.14);host.refresh_visibility();primary.grab_focus()
 
 func open_defeat(seconds:float,kills:int)->void:
  mode="defeat";reason="health_zero";heading.text="KAHRAMANIN YENİLDİ";primary.text="YENİDEN OYNA"
  detail.text="Canın tükendi.\n\n%02d:%02d  ·  %d canavar yenildi\nUstalık gelişimin kaydedildi."%[int(seconds)/60,int(seconds)%60,kills]
- touch_id=-1;touch_target=null;show();host.refresh_visibility();primary.grab_focus()
+ touch_id=-1;touch_target=null;show();host.fade_in(self,.35);host.refresh_visibility();primary.grab_focus()
 
 func dismiss()->void:
  hide();mode="";reason="";touch_id=-1;touch_target=null

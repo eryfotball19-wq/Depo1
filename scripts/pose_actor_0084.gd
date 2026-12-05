@@ -257,9 +257,11 @@ func finish_attack(completed:bool=false)->void:
  previous_attack=false
 
 func body_transform(kick_amount:float,draw_amount:float,turn:float=1.)->Transform2D:
- var roll:float=(kick_amount*.008-draw_amount*.004)*(-1. if aim_mirrored else 1.)
+ # Recoil was previously capped near a quarter pixel for a typical shot, which
+ # read as no recoil at all. A short push back and roll now sells each release.
+ var roll:float=(kick_amount*.018-draw_amount*.004)*(-1. if aim_mirrored else 1.)
  var belt:=Vector2(0.,hero.waist_height)
- var shift:Vector2=-Vector2.RIGHT.rotated(display_heading)*minf(1.,kick_amount*.4+draw_amount*.25)
+ var shift:Vector2=-Vector2.RIGHT.rotated(display_heading)*minf(2.4,kick_amount*1.5+draw_amount*.25)
  var squeeze:float=1. # Do not flatten the painted body to fake a 3D turn.
  return Transform2D(roll,Vector2(squeeze,1.),0.,belt-belt.rotated(roll)+shift)
 

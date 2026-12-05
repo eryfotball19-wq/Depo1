@@ -55,6 +55,13 @@ var ranged_rig:Node2D
 var release_resolver:Callable
 var release_tick_fraction:float=0.
 var backpedal_state:bool=false
+## World position of whatever last hurt the hero; INF when unknown.
+var hurt_source:Vector2=Vector2.INF
+var hurt_push:Vector2=Vector2.ZERO
+const HURT_TIME:float=.14
+var flinch_offset:=Vector2.ZERO
+var flinch_angle:float=0.
+var flinch_scale:=Vector2.ONE
 const MUZZLE_SOCKETS={"gezgin":Vector2(24,-55),"suikastci":Vector2(20,-49),"avci":Vector2(24,-54),"atesci":Vector2(19,-53),"ruh_ustasi":Vector2(22,-54),"golge":Vector2(18,-48),"firtina_ustasi":Vector2(23,-54)}
 
 func _ready() -> void:
@@ -85,7 +92,7 @@ func configure_attacks(entries: Dictionary) -> void:
  load_attack_art()
 
 func set_character(index: int) -> void:
- backpedal_state=false
+ backpedal_state=false;flinch_offset=Vector2.ZERO;flinch_angle=0.;flinch_scale=Vector2.ONE;hurt_push=Vector2.ZERO
  if is_instance_valid(ranged_rig):ranged_rig.reset()
  cancel_attack()
  attack_cooldown = 0.0
@@ -313,7 +320,11 @@ func take_damage(amount:float,roll:float=-1.)->Dictionary:
  if amount<=0 or current_health<=0 or invulnerability>0 or frozen:result["blocked"]=true;return result
  if (randf() if roll<0 else roll)<float(combat_stats.get("dodge",0)):
   result["dodged"]=true;dodge_count+=1;invulnerability=.22;combat_feedback.emit("dodge",0);return result
- var actual:float=minf(amount,current_health);current_health-=actual;damage_taken_total+=actual;hurt_time=.14;invulnerability=.3;result["damage"]=actual
+ var actual:float=minf(amount,current_health);current_health-=actual;damage_taken_total+=actual;hurt_time=HURT_TIME;invulnerability=.3;result["damage"]=actual
+ # Flinch away from the blow (or straight down when the source is unknown).
+ var away:Vector2=global_position-hurt_source if hurt_source.is_finite() else Vector2.ZERO
+ hurt_push=away.normalized() if away.length_squared()>1. else Vector2.DOWN*.5
+ hurt_source=Vector2.INF
  combat_feedback.emit("hurt",actual)
  if current_health<=0:cancel_attack();defeated.emit()
  return result
@@ -325,8 +336,16 @@ func leech(actual_damage:float,critical:bool,direct:bool=true,source_stats:Dicti
  var stats:Dictionary=combat_stats if source_stats.is_empty() else source_stats
  var rate:float=float(stats.get("lifesteal",0))+(float(stats.get("crit_lifesteal",0)) if critical else 0.)
  var actual:float=heal(minf(actual_damage*rate,lifesteal_credit));lifesteal_credit=maxf(0,lifesteal_credit-actual);return actual
+func _update_weight(delta:float)->void:
+ # The flinch is an overlay: remove last tick's copy before the locomotion pose
+ # eases toward its target, so repeated hits never accumulate an offset.
+ visual_root.position-=flinch_offset;visual_root.rotation-=flinch_angle;pose_scale/=flinch_scale
+ super._update_weight(delta)
+ var kick:float=sin(clampf(hurt_time/HURT_TIME,0,1)*PI) if hurt_time>0. else 0.
+ flinch_offset=hurt_push*4.*kick+Vector2(0,1.5*kick);flinch_angle=hurt_push.x*.06*kick;flinch_scale=Vector2(1.+.035*kick,1.-.045*kick)
+ visual_root.position+=flinch_offset;visual_root.rotation+=flinch_angle;pose_scale*=flinch_scale
 func update_hurt_flash()->void:
- var flash:float=clampf(hurt_time/.14,0,1)*.5
+ var flash:float=clampf(hurt_time/HURT_TIME,0,1)*.5
  if is_equal_approx(previous_hurt_flash,flash):return
  previous_hurt_flash=flash
  for art in [body_sprite,attack_sprite,wizard_rig]:

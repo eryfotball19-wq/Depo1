@@ -92,6 +92,8 @@ func sample_render(fraction:float)->void:
   visual_root.position=offset;last_visual_offset=offset;visual_transform_writes+=1
  var angle:float=visual_hit_rotation(fraction)
  if not is_equal_approx(reaction_root.rotation,angle):reaction_root.rotation=angle
+ var recoil:Vector2=visual_hit_offset(fraction)
+ if reaction_root.position!=recoil:reaction_root.position=recoil
 
 func visual_hit_rotation(fraction:float)->float:
  var sample_age:float=maxf(0.,flash_age-(1.-fraction)*get_physics_process_delta_time())
@@ -99,11 +101,22 @@ func visual_hit_rotation(fraction:float)->float:
  var direction:Vector2=get_meta("hit_direction",Vector2.ZERO)
  return direction.x*sin(sample_age/.12*PI)*.025
 
+## A few pixels of knock-back on the art in the hit direction, easing out over
+## the same window as the tilt. Collision and physics position never move.
+func visual_hit_offset(fraction:float)->Vector2:
+ var sample_age:float=maxf(0.,flash_age-(1.-fraction)*get_physics_process_delta_time())
+ if sample_age>=HIT_RECOIL_TIME:return Vector2.ZERO
+ var direction:Vector2=get_meta("hit_direction",Vector2.ZERO)
+ var weight:float=HIT_RECOIL_PX/maxf(1.,sqrt(float(stats.get("mass",1.))))
+ var t:float=sample_age/HIT_RECOIL_TIME
+ return direction.normalized()*weight*sin(minf(1.,t*2.2)*PI*.5)*(1.-t)*2.
+const HIT_RECOIL_TIME:float=.14
+const HIT_RECOIL_PX:float=6.
 func visual_hit_position(local_hit:Vector2,fraction:float)->Vector2:
  # local_hit is a neutral body-space offset from the ground, with hop excluded.
  # This query does not compose poses or modify drawing transforms.
  var pose_scale:Vector2=sprite.scale/maxf(.0001,scale_factor)
- return render_ground(fraction)+(local_hit*pose_scale-Vector2(0,hop_height)).rotated(visual_hit_rotation(fraction))
+ return render_ground(fraction)+visual_hit_offset(fraction)+(local_hit*pose_scale-Vector2(0,hop_height)).rotated(visual_hit_rotation(fraction))
 
 var render_visible:bool=true
 var visual_hz:float=30.0
@@ -120,6 +133,15 @@ var mirrored:bool=false
 var frame:int=-1
 var contact_hits:int=0
 var contact_cooldown:float=0.0
+## Ordinary enemies that appear far away roam toward the fight ("patrol"), stop
+## for a short alert hop when they first notice the hero ("notice"), then chase.
+const NOTICE_RADIUS:float=620.
+const NOTICE_TIME:float=.26
+const PATROL_SPEED:float=.55
+var stuck_clock:float=0.
+var detour_time:float=0.
+var detour_sign:float=1.
+var orbit_sign:float=1.
 func setup(id:String,art:Dictionary)->void:
  kind=id;stats=PRESETS[id].duplicate(true);radius=stats["radius"];impact_radius=radius+3;armor=stats["armor"]
  collision_layer=4;collision_mask=3
@@ -152,9 +174,9 @@ func setup(id:String,art:Dictionary)->void:
   shared_shadow=ImageTexture.create_from_image(image)
  set_physics_process(false);hide()
 func spawn(at:Vector2,difficulty:float=1.)->void:
- visual_root.position=Vector2.ZERO;reaction_root.rotation=0.;last_visual_offset=Vector2(INF,INF);set_meta("hit_direction",Vector2.ZERO)
+ visual_root.position=Vector2.ZERO;reaction_root.rotation=0.;reaction_root.position=Vector2.ZERO;last_visual_offset=Vector2(INF,INF);set_meta("hit_direction",Vector2.ZERO)
  is_boss=false;boss_phase=1;boss_role="";boss_name="";attack_plan.clear();fired_zones.clear();active_age=0.;attack_index=0;attack_hit=false;attack_permission=true;hop_height=0.;stats=PRESETS[kind].duplicate(true);radius=stats["radius"];impact_radius=radius+3;armor=stats["armor"];scale_factor=float(stats["height"])/source_height
- contact_cooldown=0.0;contact_hits=0;crowd_clock=float(get_index()%6)*.008;visual_clock=0;status_dirty=true;crowd_force=Vector2.ZERO;crowd_brake=1.0;locomotion_velocity=Vector2.ZERO;nav_direction=Vector2.ZERO;nav_clock=float(get_index()%6)*.018
+ contact_cooldown=0.0;contact_hits=0;stuck_clock=0.;detour_time=0.;detour_sign=1. if get_instance_id()%2==0 else -1.;orbit_sign=-detour_sign;crowd_clock=float(get_index()%6)*.008;visual_clock=0;status_dirty=true;crowd_force=Vector2.ZERO;crowd_brake=1.0;locomotion_velocity=Vector2.ZERO;nav_direction=Vector2.ZERO;nav_clock=float(get_index()%6)*.018
  position=at;max_health=float(stats["health"])*difficulty;health=max_health;alive=true;enabled=true;state="emerge";age=0;attack_age=0;attack_cooldown=.4;slow_timer=0;slow_amount=0;flash_age=1.;stagger=0;push_velocity=Vector2.ZERO;velocity=Vector2.ZERO;gait=0;facing=0;frame=-1;spawn_serial+=1;selected=false
  (shape.shape as CircleShape2D).radius=radius
  elite_strength=0.;art_opacity=0.;last_status_health=-1.;status_visible_cached=false;status_slow_cached=false;status.hide()
@@ -175,6 +197,7 @@ func receive_damage(raw:float,direction:Vector2,penetration:float=0.,push:float=
    boss_phase=next_phase;stats["speed"]=(128. if boss_role=="alpha" else 66.)+next_phase*9.
  if actual<=0:return 0
  status_dirty=true
+ if state=="patrol":begin_notice()
  hit_count+=1;total_damage+=actual;flash_age=0;stagger=.075 if kind!="thorn_brute" else .035
  slow_amount=maxf(slow_amount,clampf(slow,0,.8));slow_timer=maxf(slow_timer,duration)
  push_velocity+=direction.normalized()*minf(150,push)*2.3/maxf(1.,float(stats["mass"])*.45)
@@ -199,6 +222,7 @@ func strike_hero(hero:CharacterBody2D)->void:
  if attack_hit or hero.current_health<=0:return
  if not line_clear(attack_plan["from"],hero.global_position):return
  attack_hit=true
+ if "hurt_source" in hero:hero.hurt_source=global_position
  var result:Dictionary=hero.take_damage(float(stats["damage"])*float(attack_plan["damage_scale"]))
  if float(result.get("damage",0))>0:contact_hits+=1
 func recover()->void:
@@ -259,9 +283,12 @@ func manual_update(delta:float,hero:CharacterBody2D,direction:Vector2,separation
   status.hide();return
  if state=="emerge":
   set_art_opacity(smoothstep(0,.45,age));update_art(delta)
-  if age>=.48:state="chase";age=0;set_art_opacity(1.);status_dirty=true
+  if age>=.48:
+   state="patrol" if not is_boss and global_position.distance_squared_to(hero.global_position)>NOTICE_RADIUS*NOTICE_RADIUS else "chase"
+   age=0;set_art_opacity(1.);status_dirty=true
   return
  var to_hero:Vector2=hero.global_position-global_position
+ if state=="patrol" and to_hero.length_squared()<=NOTICE_RADIUS*NOTICE_RADIUS:begin_notice()
  if state=="windup":
   # Committed warning duration/geometry survive hit stun and phase changes.
   attack_age+=delta*slow_factor();locomotion_velocity=Vector2.ZERO;velocity=Vector2.ZERO
@@ -271,25 +298,55 @@ func manual_update(delta:float,hero:CharacterBody2D,direction:Vector2,separation
  elif state=="recover":
   locomotion_velocity=Vector2.ZERO;velocity=push_velocity;move_and_slide()
   if age>=recovery_time:state="chase";attack_plan.clear();status_dirty=true
- elif attack_permission and to_hero.length_squared()<pow(attack_range(),2) and attack_cooldown<=0 and line_clear(global_position,hero.global_position):
+ elif state=="notice":
+  # Brief alert: stop, hop and face the hero before committing to the chase.
+  locomotion_velocity=locomotion_velocity.move_toward(Vector2.ZERO,delta*900.)
+  velocity=locomotion_velocity+push_velocity;move_and_slide();face(to_hero)
+  hop_height=sin(clampf(age/NOTICE_TIME,0,1)*PI)*(9. if kind!="thorn_brute" else 5.)
+  if age>=NOTICE_TIME:state="chase";age=0;hop_height=0.;status_dirty=true
+ elif state!="patrol" and attack_permission and to_hero.length_squared()<pow(attack_range(),2) and attack_cooldown<=0 and line_clear(global_position,hero.global_position):
   begin_attack(hero)
  else:
+  var patrol:bool=state=="patrol"
   var approach:Vector2=direction if to_hero.length_squared()>pow(float(stats["reach"])*.68,2) else Vector2.ZERO
+  if patrol and approach!=Vector2.ZERO:
+   # Wander loosely along the path to the hero instead of beelining.
+   approach=approach.rotated(sin(age*1.3+float(get_instance_id()%17))*.55)*PATROL_SPEED
+  elif not patrol and not attack_permission and not is_boss and approach!=Vector2.ZERO and to_hero.length_squared()<pow(attack_range(),2):
+   # Waiting for an attack slot: circle the hero instead of piling onto them.
+   approach=(approach*.45+to_hero.normalized().orthogonal()*orbit_sign*.55).normalized()*.8
+  if detour_time>0. and approach!=Vector2.ZERO:
+   approach=(approach+approach.orthogonal()*detour_sign*1.1).normalized()*approach.length()
   var walk:Vector2=(approach*crowd_brake+separation*1.15).limit_length(1.)*float(stats["speed"])*slow_factor()
   if stagger>0:walk*=.12
   locomotion_velocity=locomotion_velocity.move_toward(walk,delta*(900. if stagger>0 else 620.))
   velocity=locomotion_velocity+push_velocity;var before:Vector2=global_position;move_and_slide();var moved:Vector2=global_position-before
-  if moved.length()>.05:gait=fposmod(gait+moved.length()/float(stats["stride"]),1.);face(moved)
+  update_stuck(delta,walk,moved)
+  if moved.length()>.05:gait=fposmod(gait+moved.length()/float(stats["stride"]),1.)
+  # Face the intended walk, not the raw displacement: crowd shoves and
+  # knock-back no longer flip the sprite back and forth.
+  if locomotion_velocity.length_squared()>400.:face(locomotion_velocity)
  # Damage only comes from the advertised attack, never passive overlap.
  push_velocity=push_velocity.move_toward(Vector2.ZERO,delta*620.)
  visual_clock-=delta
- if render_visible and (visual_clock<=0.0 or flash_age<.10 or state=="active" and hop_height>0.):
+ if render_visible and (visual_clock<=0.0 or flash_age<.10 or hop_height>0. and state in ["active","notice"]):
   visual_clock=1.0/visual_hz;update_art(delta)
+func begin_notice()->void:
+ state="notice";age=0.;locomotion_velocity*=.3;status_dirty=true
+## Detects pushing into a wall or a clump with almost no progress and briefly
+## sidesteps along the obstacle, alternating sides on each new attempt.
+func update_stuck(delta:float,walk:Vector2,moved:Vector2)->void:
+ detour_time=maxf(0.,detour_time-delta)
+ var wanted:float=walk.length()*delta
+ if wanted>.5 and moved.length()<wanted*.25 and stagger<=0.:stuck_clock+=delta
+ else:stuck_clock=maxf(0.,stuck_clock-delta*2.)
+ if stuck_clock>.35 and detour_time<=0.:
+  detour_time=.45;detour_sign=-detour_sign;stuck_clock=0.
 func face(direction:Vector2)->void:
  if absf(direction.x)>absf(direction.y)*1.15:facing=2;mirrored=direction.x<0
  elif absf(direction.y)>absf(direction.x)*1.1:facing=1 if direction.y<0 else 0;mirrored=false
 func update_art(_delta:float)->void:
- var step:int=WALK_STEPS[mini(3,int(gait*4.))] if state in ["chase","active"] and locomotion_velocity.length_squared()>9. else 0
+ var step:int=WALK_STEPS[mini(3,int(gait*4.))] if state in ["chase","patrol","active"] and locomotion_velocity.length_squared()>9. else 0
  var next_frame:int=facing*4+step
  if next_frame!=frame:sprite.texture=frames[next_frame];frame=next_frame
  if sprite.flip_h!=mirrored:sprite.flip_h=mirrored

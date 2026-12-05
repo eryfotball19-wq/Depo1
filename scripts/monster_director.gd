@@ -67,13 +67,19 @@ func spawn_one(kind:String,initial:bool=false,for_boss:bool=false)->bool:
  # before its first spawn query instead of rebuilding three BFS grids always.
  navigation.update(.2,hero.global_position)
  var at:=Vector2.ZERO;var found:bool=false
- for attempt in range(48):
-  var angle:float=rng.randf()*TAU;var radius:float=rng.randf_range(370,600) if initial else rng.randf_range(560,880)
-  at=hero.global_position+Vector2.RIGHT.rotated(angle)*radius
-  if not world.walk_rect.grow(-40).has_point(at) or not navigation.position_free(at):continue
-  var c:Vector2i=navigation.cell(at)
-  if navigation.distance[c.y*navigation.WIDTH+c.x]<0:continue
-  found=true;break
+ # Preferred ring first. Tower arenas are much smaller than the open forest, so
+ # fall back to closer rings rather than silently skipping the spawn (a skipped
+ # guardian would leave the chapter impossible to finish).
+ var rings:Array=[Vector2(370,600)] if initial else [Vector2(560,880),Vector2(380,620),Vector2(260,440)]
+ for ring:Vector2 in rings:
+  for attempt in range(40):
+   var angle:float=rng.randf()*TAU;var radius:float=rng.randf_range(ring.x,ring.y)
+   at=hero.global_position+Vector2.RIGHT.rotated(angle)*radius
+   if not world.walk_rect.grow(-40).has_point(at) or not navigation.position_free(at):continue
+   var c:Vector2i=navigation.cell(at)
+   if navigation.distance[c.y*navigation.WIDTH+c.x]<0:continue
+   found=true;break
+  if found:break
  if not found:return false
  actor.spawn(at,minf(2.4,1.+elapsed/360.));apply_stage_actor(actor,"normal_1" if kind=="moss_slime" else ("normal_2" if kind=="thorn_wolf" else "elite"));alive_count+=1;return true
 func on_defeated(enemy:Node)->void:
@@ -213,7 +219,7 @@ func relieve_crowd(delta:float)->void:
  if crowd_assist_left<=0.:return
  var released:bool=false
  for enemy:Monster in enemies:
-  if not enemy.alive or enemy.is_boss or enemy.kind=="thorn_brute" or enemy.state not in ["chase","recover"]:continue
+  if not enemy.alive or enemy.is_boss or enemy.kind=="thorn_brute" or enemy.state not in ["chase","patrol","notice","recover"]:continue
   var offset:Vector2=enemy.global_position-hero.global_position
   if offset.length_squared()>=pow(enemy.radius+36.,2):continue
   var away:Vector2=offset.normalized() if offset.length_squared()>.01 else hero.input_direction.orthogonal()

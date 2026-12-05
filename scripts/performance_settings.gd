@@ -109,7 +109,7 @@ func save_settings()->void:
  last_error=config.save(SAVE_PATH)
 
 func open_panel()->void:
- game.interface.home.close_panel();overlay.show();refresh_labels();buttons[0].grab_focus()
+ game.interface.home.close_panel();overlay.show();game.interface.fade_in(overlay,.16);refresh_labels();buttons[0].grab_focus()
 func close_panel()->void:
  overlay.hide();touch_button=null;touch_id=-1
 func refresh_labels()->void:

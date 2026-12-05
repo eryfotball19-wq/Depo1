@@ -205,6 +205,7 @@ func _panel_button(parent: Control, label: String, area: Rect2, primary := false
 	button.add_theme_stylebox_override("pressed", host.style(Color("552826") if primary else Color("171e2e"), Color("ffe0a7"), 11, 2))
 	button.add_theme_stylebox_override("focus", host.style(Color.TRANSPARENT, Color("ffe4ad"), 11, 2))
 	parent.add_child(button)
+	host.add_press_feedback(button)
 	return button
 
 func open_panel(title: String, body: String, action_label := "", action := Callable(), second_label := "", second := Callable()) -> void:
@@ -220,6 +221,7 @@ func open_panel(title: String, body: String, action_label := "", action := Calla
 	secondary_button.visible = second.is_valid()
 	back_button.position.y = 509 if secondary_button.visible else (444 if primary_button.visible else 365)
 	panel.show()
+	host.fade_in(panel, 0.16)
 	_set_hotspots_disabled(true)
 	(primary_button if primary_button.visible else back_button).grab_focus()
 

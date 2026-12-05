@@ -158,29 +158,12 @@ func _physics_process(delta: float) -> void:
 		motion_pose_previous=motion_pose_current;presentation_primed=true
 	motion_root_previous=motion_root_current
 	motion_pose_previous=motion_pose_current
-	if frozen:
-		velocity = Vector2.ZERO
-		actual_velocity = Vector2.ZERO
-		last_step_distance = 0.0
-		return
 	input_direction = movement_input()
 	var direction: Vector2 = input_direction
-	if not frozen and direction != Vector2.ZERO:
+	if direction != Vector2.ZERO:
 		facing_direction = direction.normalized()
 	var desired_velocity := direction * movement_speed
-	if frozen:
-		velocity = Vector2.ZERO
-		desired_velocity = Vector2.ZERO
-	else:
-		# Respond this tick, while giving starts, braking and pivots a short
-		# physical transition. Vector acceleration preserves analog speed and
-		# avoids a diagonal boost; camera/visual interpolation stays unchanged.
-		var response: float = ACCELERATION
-		if direction == Vector2.ZERO:
-			response = BRAKING
-		elif velocity.length_squared() > 0.01 and velocity.normalized().dot(direction.normalized()) < 0.98:
-			response = TURN_ACCELERATION
-		velocity = velocity.move_toward(desired_velocity, response * delta)
+	velocity = steer_velocity(velocity, desired_velocity, delta)
 	var before := global_position
 	move_and_slide()
 	var movement := global_position - before
@@ -225,6 +208,24 @@ func _physics_process(delta: float) -> void:
 		show_frame(facing_row * 4 + WALK_FRAMES[step])
 	else:
 		show_frame(facing_row * 4)
+
+## Splits the current velocity into a part along the wanted heading and a sideways
+## drift. The drift brakes hard, so pivots carve cleanly instead of sliding wide,
+## while the forward part keeps the old start/stop feel and analog speed.
+func steer_velocity(current: Vector2, desired: Vector2, delta: float) -> Vector2:
+	if desired == Vector2.ZERO:
+		return current.move_toward(Vector2.ZERO, BRAKING * delta)
+	var heading: Vector2 = desired.normalized()
+	var along: float = current.dot(heading)
+	var lateral: Vector2 = (current - heading * along).move_toward(Vector2.ZERO, BRAKING * delta)
+	var target: float = desired.length()
+	var rate: float = ACCELERATION
+	if along < 0.0 or along > target:
+		rate = BRAKING
+	elif current.length_squared() > 0.01 and current.normalized().dot(heading) < 0.98:
+		rate = TURN_ACCELERATION
+	along = move_toward(along, target, rate * delta)
+	return heading * along + lateral
 
 func _update_facing(motion: Vector2) -> void:
 	var view:Dictionary=preload("res://scripts/facing_view.gd").choose(motion,facing_row,body_sprite.flip_h)

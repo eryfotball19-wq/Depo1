@@ -132,4 +132,5 @@ func show_victory(seconds:float,kills:int)->void:
  for i in 2:
   var button:=Button.new();button.text="ANA MENÜ" if i==0 else "TEKRAR OYNA";button.position=Vector2(120,760+i*100);button.size=Vector2(480,76);apply_button(button);button.add_theme_font_override("font",ui_bold);button.add_theme_font_size_override("font_size",25);box.add_child(button);victory_buttons.append(button)
   button.pressed.connect(func():victory.hide();controller.reset_run();set_open(i==0))
+ fade_in(victory,.3)
  refresh_visibility()

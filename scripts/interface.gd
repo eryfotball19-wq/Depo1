@@ -172,3 +172,30 @@ func apply_button(button:Button)->void:
  button.add_theme_stylebox_override("hover",style(Color("244632"),Color("d6c284"),12))
  button.add_theme_stylebox_override("pressed",style(Color("30543a"),Color("ffe0a2"),12))
  button.add_theme_stylebox_override("focus",style(Color.TRANSPARENT,Color("e6d194"),12))
+ add_press_feedback(button)
+
+## A short squeeze on press and a springy release, scaled around the centre,
+## so every styled button responds to touch instead of only changing colour.
+func add_press_feedback(button:Button)->void:
+ if button.has_meta("press_feedback"):return
+ button.set_meta("press_feedback",true)
+ var center:=func():button.pivot_offset=button.size*.5
+ button.resized.connect(center);center.call()
+ button.button_down.connect(func():_tween_scale(button,Vector2.ONE*.95,.06,Tween.TRANS_QUAD))
+ button.button_up.connect(func():_tween_scale(button,Vector2.ONE,.16,Tween.TRANS_BACK))
+
+func _tween_scale(node:Control,target:Vector2,time:float,transition:Tween.TransitionType)->void:
+ var previous=node.get_meta("press_tween",null)
+ if previous is Tween and previous.is_valid():previous.kill()
+ if not node.is_inside_tree():node.scale=target;return
+ var tween:=node.create_tween().set_trans(transition).set_ease(Tween.EASE_OUT)
+ tween.tween_property(node,"scale",target,time);node.set_meta("press_tween",tween)
+
+## Fades a freshly shown panel in rather than popping it onto the screen.
+func fade_in(node:CanvasItem,time:float=.18)->void:
+ var previous=node.get_meta("fade_tween",null)
+ if previous is Tween and previous.is_valid():previous.kill()
+ node.modulate.a=0.
+ if not node.is_inside_tree():node.modulate.a=1.;return
+ var tween:=node.create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+ tween.tween_property(node,"modulate:a",1.,time);node.set_meta("fade_tween",tween)

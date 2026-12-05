@@ -3,6 +3,9 @@ signal changed()
 const MODE_NAMES=["Otomatik","Akıcı","Dengeli","Yüksek"]
 const LEVEL_NAMES=["Akıcı","Dengeli","Yüksek"]
 const SAVE_PATH="user://settings_0074.cfg"
+const UITheme=preload("res://scripts/ui_theme.gd")
+const SHEET_SIZE:=Vector2(620,900)
+const ROW_POSITIONS:=[Vector2(36,228),Vector2(36,310),Vector2(36,392),Vector2(36,474),Vector2(36,556),Vector2(36,664),Vector2(36,768)]
 var game:Node
 var mode:int=0
 var level:int=1
@@ -55,20 +58,60 @@ func setup(owner_game:Node)->void:
 
 func build_panel()->void:
  overlay=Control.new();add_child(overlay);overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
- var veil:=ColorRect.new();veil.color=Color(.015,.025,.035,.94);veil.mouse_filter=Control.MOUSE_FILTER_STOP
+ var veil:=ColorRect.new();veil.name="Veil";veil.color=Color(.015,.025,.035,.94);veil.mouse_filter=Control.MOUSE_FILTER_STOP
  overlay.add_child(veil);veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
- sheet=Panel.new();sheet.size=Vector2(620,950);overlay.add_child(sheet)
- sheet.add_theme_stylebox_override("panel",game.interface.style(Color("132024"),Color("799683"),22,2))
- var heading:Label=game.interface.make_label("GÖRÜNTÜ VE AKICILIK",27,Color("f6e6bc"),true)
- heading.position=Vector2(32,30);sheet.add_child(heading)
- summary=game.interface.make_label("",18,Color("bdcfc5"))
- summary.position=Vector2(32,85);summary.size=Vector2(556,104);summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;sheet.add_child(summary)
+ sheet=Panel.new();sheet.size=SHEET_SIZE;sheet.pivot_offset=SHEET_SIZE*.5;overlay.add_child(sheet);sheet.draw.connect(_draw_sheet)
+ var eyebrow:Label=UITheme.label("AYARLAR",15,Color.WHITE,true,6);eyebrow.name="Eyebrow";eyebrow.position=Vector2(36,30);eyebrow.size=Vector2(548,24);sheet.add_child(eyebrow)
+ var heading:Label=UITheme.label("GÖRÜNTÜ VE AKICILIK",30,Color.WHITE,true,2);heading.name="Heading";heading.position=Vector2(36,54);heading.size=Vector2(548,46);sheet.add_child(heading)
+ summary=UITheme.label("",18,Color.WHITE,false)
+ summary.position=Vector2(36,118);summary.size=Vector2(548,84);summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;sheet.add_child(summary)
  for i in 7:
-  var button:=Button.new();button.position=Vector2(32,210+i*94);button.size=Vector2(556,74)
-  button.add_theme_font_override("font",game.interface.ui_bold);button.add_theme_font_size_override("font_size",21)
-  game.interface.apply_button(button);sheet.add_child(button);buttons.append(button)
+  var button:=Button.new();button.position=ROW_POSITIONS[i];button.size=Vector2(548,84 if i==6 else 70)
+  for key in ["press_tween","enter_tween"]:button.set_meta(key,false) # ui_theme reads them with get_meta(key, null)
+  sheet.add_child(button);buttons.append(button)
+  if i<5:
+   button.alignment=HORIZONTAL_ALIGNMENT_LEFT
+   var cycle:Label=UITheme.label("‹  ›",20,Color.WHITE,true);cycle.name="Cycle";cycle.position=Vector2(470,0);cycle.size=Vector2(60,70);cycle.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT;cycle.vertical_alignment=VERTICAL_ALIGNMENT_CENTER;button.add_child(cycle)
   button.pressed.connect(activate.bind(i))
+ style_panel()
  overlay.hide()
+
+## Applies the active UI palette; called again on every open so menu theme changes show up.
+func style_panel()->void:
+ var p:=UITheme.palette()
+ overlay.get_node("Veil").color=Color(p.bg_bottom,.92)
+ sheet.add_theme_stylebox_override("panel",UITheme.box(Color(p.panel,.98),p.border,24,2,Color(0,0,0,.55),28))
+ sheet.get_node("Eyebrow").add_theme_color_override("font_color",p.accent)
+ var heading:Label=sheet.get_node("Heading");heading.add_theme_color_override("font_color",p.accent_hot)
+ summary.add_theme_color_override("font_color",p.text.lerp(p.muted,.4))
+ for i in buttons.size():
+  var button:=buttons[i]
+  UITheme.style_button(button,i==6,16,25 if i==6 else 20)
+  if i<5:
+   for state in ["normal","hover","pressed","focus","disabled"]:
+    var box:StyleBox=button.get_theme_stylebox(state);box.content_margin_left=24
+   var cycle:Label=button.get_node("Cycle");cycle.add_theme_color_override("font_color",p.accent)
+ sheet.queue_redraw()
+
+func _draw_sheet()->void:
+ var p:=UITheme.palette()
+ sheet.draw_line(Vector2(36,212),Vector2(SHEET_SIZE.x-36,212),Color(p.border,.8),1.2,true)
+ sheet.draw_line(Vector2(36,646),Vector2(SHEET_SIZE.x-36,646),Color(p.border,.45),1.,true)
+ var d:=Vector2(SHEET_SIZE.x*.5,212)
+ sheet.draw_colored_polygon(PackedVector2Array([d+Vector2(0,-6),d+Vector2(6,0),d+Vector2(0,6),d+Vector2(-6,0)]),p.accent)
+ for x in [22.0,SHEET_SIZE.x-22.0]:
+  var sx:float=1.0 if x<100 else -1.0
+  for y in [22.0,SHEET_SIZE.y-22.0]:
+   var sy:float=1.0 if y<100 else -1.0
+   sheet.draw_polyline(PackedVector2Array([Vector2(x,y+20*sy),Vector2(x,y),Vector2(x+20*sx,y)]),Color(p.accent,.45),1.4,true)
+
+func _animate_open()->void:
+ var fit:float=sheet.scale.x
+ overlay.modulate.a=0.;sheet.scale=Vector2.ONE*fit*.94
+ var tween:=overlay.create_tween().set_parallel(true)
+ tween.tween_property(overlay,"modulate:a",1.,.16).set_trans(Tween.TRANS_SINE)
+ tween.tween_property(sheet,"scale",Vector2.ONE*fit,.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+ UITheme.stagger_in(buttons,.03,16.,.22)
 
 func activate(index:int)->void:
  match index:
@@ -109,7 +152,7 @@ func save_settings()->void:
  last_error=config.save(SAVE_PATH)
 
 func open_panel()->void:
- game.interface.home.close_panel();overlay.show();game.interface.fade_in(overlay,.16);refresh_labels();buttons[0].grab_focus()
+ game.interface.home.close_panel();overlay.show();style_panel();layout();_animate_open();refresh_labels();buttons[0].grab_focus()
 func close_panel()->void:
  overlay.hide();touch_button=null;touch_id=-1
 func refresh_labels()->void:
@@ -127,8 +170,8 @@ func layout()->void:
  var extent:=get_viewport().get_visible_rect().size
  metrics.position=Vector2(maxf(10,extent.x-320),extent.y-102);metrics.size=Vector2(300,55)
  if is_instance_valid(sheet):
-  sheet.scale=Vector2.ONE*minf((extent.x-40)/620.0,(extent.y-60)/950.0)
-  sheet.position=(extent-sheet.size*sheet.scale)*.5
+  sheet.scale=Vector2.ONE*minf((extent.x-40)/SHEET_SIZE.x,(extent.y-60)/SHEET_SIZE.y)
+  sheet.position=(extent-SHEET_SIZE)*.5
 
 func _process(delta:float)->void:
  if not is_instance_valid(game) or not game.ready_for_play:return

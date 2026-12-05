@@ -152,7 +152,7 @@ static func add_motion(button: Control) -> void:
 		button.button_up.connect(func(): tween_scale(button, Vector2.ONE * (1.04 if button.is_hovered() else 1.0), 0.18, Tween.TRANS_BACK))
 
 static func tween_scale(node: Control, target: Vector2, time: float, transition: Tween.TransitionType = Tween.TRANS_QUAD) -> void:
-	var previous = node.get_meta("press_tween", null)
+	var previous = node.get_meta("press_tween") if node.has_meta("press_tween") else null
 	if previous is Tween and previous.is_valid(): previous.kill()
 	if not node.is_inside_tree(): node.scale = target; return
 	var tween := node.create_tween().set_trans(transition).set_ease(Tween.EASE_OUT)
@@ -165,7 +165,7 @@ static func stagger_in(nodes: Array, step: float = 0.045, rise: float = 26.0, ti
 	for i in nodes.size():
 		var node: CanvasItem = nodes[i]
 		if not is_instance_valid(node) or not node.is_inside_tree(): continue
-		var previous = node.get_meta("enter_tween", null)
+		var previous = node.get_meta("enter_tween") if node.has_meta("enter_tween") else null
 		if previous is Tween and previous.is_valid(): previous.kill()
 		if node is Control:
 			if not node.has_meta("rest_position"): node.set_meta("rest_position", node.position)

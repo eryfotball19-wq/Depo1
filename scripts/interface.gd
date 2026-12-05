@@ -185,7 +185,7 @@ func add_press_feedback(button:Button)->void:
  button.button_up.connect(func():_tween_scale(button,Vector2.ONE,.16,Tween.TRANS_BACK))
 
 func _tween_scale(node:Control,target:Vector2,time:float,transition:Tween.TransitionType)->void:
- var previous=node.get_meta("press_tween",null)
+ var previous=node.get_meta("press_tween") if node.has_meta("press_tween") else null
  if previous is Tween and previous.is_valid():previous.kill()
  if not node.is_inside_tree():node.scale=target;return
  var tween:=node.create_tween().set_trans(transition).set_ease(Tween.EASE_OUT)
@@ -193,7 +193,7 @@ func _tween_scale(node:Control,target:Vector2,time:float,transition:Tween.Transi
 
 ## Fades a freshly shown panel in rather than popping it onto the screen.
 func fade_in(node:CanvasItem,time:float=.18)->void:
- var previous=node.get_meta("fade_tween",null)
+ var previous=node.get_meta("fade_tween") if node.has_meta("fade_tween") else null
  if previous is Tween and previous.is_valid():previous.kill()
  node.modulate.a=0.
  if not node.is_inside_tree():node.modulate.a=1.;return
